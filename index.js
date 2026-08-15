@@ -87,6 +87,20 @@ function parseAmount(extras, m) {
     return 0;
 }
 
+const SYSTEM_IGNORED_PATTERNS = [
+    '채팅 참여가 제한되었습니다',
+    '임시 제한이 해제되었습니다',
+    '채팅 제한이 해제되었습니다',
+    '활동이 제한되었습니다',
+    '활동 제한이 해제되었습니다',
+];
+
+function isSystemNotice(msg) {
+    if (!msg || typeof msg !== 'string') return false;
+    const trimmed = msg.trim();
+    return SYSTEM_IGNORED_PATTERNS.some(pattern => trimmed.includes(pattern));
+}
+
 // ===== HTTP 클라이언트 =====
 const http = axios.create({
     timeout: 8000,
@@ -214,6 +228,10 @@ function connectChat(chatChannelId, accessToken, callbacks) {
                         let msg = m.msg || '';
                         if (!msg && m.msgTypeCode) msg = '[이모티콘]';
                         const cleanMsg = msg.replace(/\{:[^}]+:\}/g, '[이모티콘]');
+
+                        // 시스템 제한 / 차단 알림 등 무시
+                        if (isSystemNotice(cleanMsg)) continue;
+
                         const uid = profile.userIdHash || m.uid || '알 수 없음';
                         const nickname = profile.nickname || '알 수 없음';
 
@@ -242,11 +260,15 @@ function connectChat(chatChannelId, accessToken, callbacks) {
                         const profile = parseJson(m.profile);
                         const extras = parseJson(m.extras);
                         const amount = parseAmount(extras, m);
+                        const cleanMsg = (m.msg || '').replace(/\{:[^}]+:\}/g, '[이모티콘]');
+
+                        // 시스템 제한 / 차단 알림 등 무시
+                        if (isSystemNotice(cleanMsg)) continue;
 
                         callbacks.onDonation?.({
                             uid: profile.userIdHash || m.uid || '알 수 없음',
                             nickname: profile.nickname || '익명의 후원자',
-                            message: (m.msg || '').replace(/\{:[^}]+:\}/g, '[이모티콘]'),
+                            message: cleanMsg,
                             amount,
                         });
                     } catch { /* 파싱 실패 건 스킵 */ }
@@ -499,7 +521,7 @@ async function startMonitoring(streamer, logUid = false) {
 async function main() {
     console.log(`
 ${C.cyan}${C.bold}╔══════════════════════════════════════════════╗
-║        치지직 실시간 채팅 수집기 v1.2.1      ║
+║        치지직 실시간 채팅 수집기 v1.2.2      ║
 ╚══════════════════════════════════════════════╝${C.reset}
 `);
 
