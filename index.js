@@ -265,12 +265,23 @@ function connectChat(chatChannelId, accessToken, callbacks) {
                         // 시스템 제한 / 차단 알림 등 무시
                         if (isSystemNotice(cleanMsg)) continue;
 
-                        callbacks.onDonation?.({
-                            uid: profile.userIdHash || m.uid || '알 수 없음',
-                            nickname: profile.nickname || '익명의 후원자',
-                            message: cleanMsg,
-                            amount,
-                        });
+                        const uid = profile.userIdHash || m.uid || '알 수 없음';
+                        const nickname = profile.nickname || '익명의 후원자';
+
+                        if (amount > 0) {
+                            callbacks.onDonation?.({
+                                uid,
+                                nickname,
+                                message: cleanMsg,
+                                amount,
+                            });
+                        } else {
+                            callbacks.onChat?.({
+                                uid,
+                                nickname: profile.nickname || '시스템',
+                                message: cleanMsg,
+                            });
+                        }
                     } catch { /* 파싱 실패 건 스킵 */ }
                 }
             }
