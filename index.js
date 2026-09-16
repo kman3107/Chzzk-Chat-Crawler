@@ -4,12 +4,12 @@ import { createInterface } from 'readline';
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'fs';
 import { join } from 'path';
 
-// ===== 설정 =====
+// ===== Configuration =====
 const LOG_DIR = join(process.cwd(), 'logs');
-const POLL_INTERVAL = 30_000;   // 방송 상태 체크 간격 (30초)
-const PING_INTERVAL = 20_000;   // WebSocket 핑 간격 (20초)
-const RECONNECT_DELAY = 5_000;  // WebSocket 재연결 대기 (5초)
-const FLUSH_INTERVAL = 3_000;   // 로그 파일 flush 간격 (3초)
+const POLL_INTERVAL = 30_000;   // Broadcast status check interval (30s)
+const PING_INTERVAL = 20_000;   // WebSocket ping interval (20s)
+const RECONNECT_DELAY = 5_000;  // WebSocket reconnect delay (5s)
+const FLUSH_INTERVAL = 3_000;   // Log file flush interval (3s)
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 const API = {
@@ -20,14 +20,14 @@ const API = {
     chatToken:  (chatId)  => `https://comm-api.game.naver.com/nng_main/v1/chats/access-token?channelId=${chatId}&chatType=STREAMING`,
 };
 
-// ===== ANSI 컬러 =====
+// ===== ANSI colors =====
 const C = {
     reset: '\x1b[0m',  bold: '\x1b[1m',   dim: '\x1b[2m',
     red: '\x1b[31m',   green: '\x1b[32m', yellow: '\x1b[33m',
     cyan: '\x1b[36m',  magenta: '\x1b[35m', gray: '\x1b[90m',
 };
 
-// ===== 유틸리티 =====
+// ===== Utilities =====
 function now() {
     const d = new Date();
     const p = (n) => String(n).padStart(2, '0');
@@ -35,15 +35,15 @@ function now() {
 }
 
 function getUptime(openDateStr) {
-    if (!openDateStr) return '00시간 00분 00초';
-    // KST 기준으로 파싱
+    if (!openDateStr) return '00h 00m 00s';
+    // Parse as KST (Korea Standard Time)
     const startMs = new Date(openDateStr.replace(' ', 'T') + '+09:00').getTime();
     const diff = Math.max(0, Date.now() - startMs);
     const h = Math.floor(diff / 3600000);
     const m = Math.floor((diff % 3600000) / 60000);
     const s = Math.floor((diff % 60000) / 1000);
     const p = (n) => String(n).padStart(2, '0');
-    return `${p(h)}시간 ${p(m)}분 ${p(s)}초`;
+    return `${p(h)}h ${p(m)}m ${p(s)}s`;
 }
 
 function log(tag, color, msg) {
@@ -58,7 +58,7 @@ function datestamp(date = new Date()) {
 function ask(rl, question) {
     return new Promise((resolve, reject) => {
         rl.question(question, resolve);
-        rl.once('close', () => reject(new Error('입력이 종료되었습니다.')));
+        rl.once('close', () => reject(new Error('Input was closed.')));
     });
 }
 
@@ -87,6 +87,13 @@ function parseAmount(extras, m) {
     return 0;
 }
 
+// Korean system-notice text sent by the Chzzk server. These strings must stay in
+// Korean -- they are matched against incoming messages. English meanings:
+//   1. "Chat participation has been restricted"
+//   2. "The temporary restriction has been lifted"
+//   3. "The chat restriction has been lifted"
+//   4. "Your activity has been restricted"
+//   5. "The activity restriction has been lifted"
 const SYSTEM_IGNORED_PATTERNS = [
     '채팅 참여가 제한되었습니다',
     '임시 제한이 해제되었습니다',
@@ -101,15 +108,15 @@ function isSystemNotice(msg) {
     return SYSTEM_IGNORED_PATTERNS.some(pattern => trimmed.includes(pattern));
 }
 
-// ===== HTTP 클라이언트 =====
+// ===== HTTP client =====
 const http = axios.create({
     timeout: 8000,
     headers: { 'User-Agent': USER_AGENT },
 });
 
-// ===== API 함수 =====
+// ===== API functions =====
 
-/** 스트리머 이름으로 검색 */
+/** Search by streamer name */
 async function searchStreamer(keyword) {
     const { data } = await http.get(API.search(keyword));
     if (data.code === 200 && data.content?.data?.length > 0) {
@@ -124,7 +131,7 @@ async function searchStreamer(keyword) {
     return null;
 }
 
-/** 채널 ID로 직접 정보 조회 */
+/** Look up channel info directly by channel ID */
 async function getChannelByID(channelId) {
     const { data } = await http.get(API.channel(channelId));
     if (data.code === 200 && data.content) {
@@ -138,7 +145,7 @@ async function getChannelByID(channelId) {
     return null;
 }
 
-/** 방송 상태 확인 (OPEN / CLOSE) */
+/** Check broadcast status (OPEN / CLOSE) */
 async function getLiveStatus(channelId) {
     const { data } = await http.get(API.liveStatus(channelId));
     if (data.code === 200 && data.content) {
@@ -152,7 +159,7 @@ async function getLiveStatus(channelId) {
     return null;
 }
 
-/** 채팅 액세스 토큰 발급 (비로그인) */
+/** Issue a chat access token (anonymous, no login) */
 async function getChatToken(chatChannelId) {
     const { data } = await http.get(API.chatToken(chatChannelId));
     if (data.code === 200 && data.content) {
@@ -164,9 +171,9 @@ async function getChatToken(chatChannelId) {
     return null;
 }
 
-// ===== WebSocket 채팅 =====
+// ===== WebSocket chat =====
 
-/** 채팅 서버 번호 계산 */
+/** Compute the chat server number */
 function serverNumber(chatChannelId) {
     let sum = 0;
     for (const ch of chatChannelId) sum += ch.charCodeAt(0);
@@ -174,7 +181,7 @@ function serverNumber(chatChannelId) {
 }
 
 /**
- * 채팅 WebSocket 연결
+ * Connect to the chat WebSocket
  * @returns {{ disconnect: Function, isConnected: boolean }}
  */
 function connectChat(chatChannelId, accessToken, callbacks) {
@@ -190,14 +197,14 @@ function connectChat(chatChannelId, accessToken, callbacks) {
     }
 
     ws.on('open', () => {
-        // 채팅방 입장 등록 (cmd 100)
+        // Register entry into the chat room (cmd 100)
         ws.send(JSON.stringify({
             ver: '2', cmd: 100, svcid: 'game', cid: chatChannelId,
             bdy: { uid: null, devType: 2001, accTkn: accessToken, auth: 'READ' },
             tid: tid++,
         }));
 
-        clearPing(); // 중복 타이머 방지
+        clearPing(); // Prevent duplicate timers
         pingTimer = setInterval(() => {
             if (ws.readyState === WebSocket.OPEN) {
                 ws.send(JSON.stringify({ ver: '2', cmd: 10000 }));
@@ -211,13 +218,13 @@ function connectChat(chatChannelId, accessToken, callbacks) {
         try {
             const data = JSON.parse(raw.toString());
 
-            // 서버 핑(cmd 0)에 대한 퐁(cmd 10000) 응답
+            // Respond with pong (cmd 10000) to the server ping (cmd 0)
             if (data.cmd === 0) {
                 ws.send(JSON.stringify({ ver: '2', cmd: 10000 }));
                 return;
             }
 
-            // 일반 채팅 메시지 (cmd 93101)
+            // Regular chat message (cmd 93101)
             if (data.cmd === 93101 && Array.isArray(data.bdy)) {
                 for (const m of data.bdy) {
                     try {
@@ -226,19 +233,19 @@ function connectChat(chatChannelId, accessToken, callbacks) {
                         const amount = parseAmount(extras, m);
 
                         let msg = m.msg || '';
-                        if (!msg && m.msgTypeCode) msg = '[이모티콘]';
-                        const cleanMsg = msg.replace(/\{:[^}]+:\}/g, '[이모티콘]');
+                        if (!msg && m.msgTypeCode) msg = '[Emoticon]';
+                        const cleanMsg = msg.replace(/\{:[^}]+:\}/g, '[Emoticon]');
 
-                        // 시스템 제한 / 차단 알림 등 무시
+                        // Ignore system restriction / ban notices, etc.
                         if (isSystemNotice(cleanMsg)) continue;
 
-                        const uid = profile.userIdHash || m.uid || '알 수 없음';
-                        const nickname = profile.nickname || '알 수 없음';
+                        const uid = profile.userIdHash || m.uid || 'Unknown';
+                        const nickname = profile.nickname || 'Unknown';
 
                         if (amount > 0) {
                             callbacks.onDonation?.({
                                 uid,
-                                nickname: profile.nickname || '익명의 후원자',
+                                nickname: profile.nickname || 'Anonymous supporter',
                                 message: cleanMsg,
                                 amount,
                             });
@@ -249,24 +256,24 @@ function connectChat(chatChannelId, accessToken, callbacks) {
                                 message: cleanMsg,
                             });
                         }
-                    } catch { /* 파싱 실패 건 스킵 */ }
+                    } catch { /* Skip items that fail to parse */ }
                 }
             }
 
-            // 후원 메시지 (cmd 93102)
+            // Donation message (cmd 93102)
             if (data.cmd === 93102 && Array.isArray(data.bdy)) {
                 for (const m of data.bdy) {
                     try {
                         const profile = parseJson(m.profile);
                         const extras = parseJson(m.extras);
                         const amount = parseAmount(extras, m);
-                        const cleanMsg = (m.msg || '').replace(/\{:[^}]+:\}/g, '[이모티콘]');
+                        const cleanMsg = (m.msg || '').replace(/\{:[^}]+:\}/g, '[Emoticon]');
 
-                        // 시스템 제한 / 차단 알림 등 무시
+                        // Ignore system restriction / ban notices, etc.
                         if (isSystemNotice(cleanMsg)) continue;
 
-                        const uid = profile.userIdHash || m.uid || '알 수 없음';
-                        const nickname = profile.nickname || '익명의 후원자';
+                        const uid = profile.userIdHash || m.uid || 'Unknown';
+                        const nickname = profile.nickname || 'Anonymous supporter';
 
                         if (amount > 0) {
                             callbacks.onDonation?.({
@@ -278,14 +285,14 @@ function connectChat(chatChannelId, accessToken, callbacks) {
                         } else {
                             callbacks.onChat?.({
                                 uid,
-                                nickname: profile.nickname || '시스템',
+                                nickname: profile.nickname || 'System',
                                 message: cleanMsg,
                             });
                         }
-                    } catch { /* 파싱 실패 건 스킵 */ }
+                    } catch { /* Skip items that fail to parse */ }
                 }
             }
-        } catch { /* JSON 파싱 오류 무시 */ }
+        } catch { /* Ignore JSON parse errors */ }
     });
 
     ws.on('close', (code) => {
@@ -309,7 +316,7 @@ function connectChat(chatChannelId, accessToken, callbacks) {
     };
 }
 
-// ===== 로그 버퍼 (I/O 최적화) =====
+// ===== Log buffer (I/O optimization) =====
 
 class LogBuffer {
     constructor(filePath) {
@@ -326,7 +333,7 @@ class LogBuffer {
             appendFileSync(this.filePath, this.buffer.join('\n') + '\n', 'utf8');
             this.buffer = [];
         } catch (err) {
-            // 파일 쓰기 실패 시 버퍼 유지 (다음 flush에서 재시도)
+            // Keep the buffer if the file write fails (retried on the next flush)
         }
     }
     close() {
@@ -335,14 +342,14 @@ class LogBuffer {
     }
 }
 
-// ===== 모니터링 & 수집 =====
+// ===== Monitoring & collection =====
 
 async function startMonitoring(streamer, logUid = false) {
     const { channelId, channelName } = streamer;
 
-    log('모니터링', C.magenta,
-        `${C.bold}${channelName}${C.reset}${C.magenta}님의 방송 상태를 감시합니다 (${POLL_INTERVAL / 1000}초 간격)`);
-    log('안내', C.dim, 'Ctrl+C를 누르면 수집을 종료합니다.\n');
+    log('Monitor', C.magenta,
+        `${C.bold}${channelName}${C.reset}${C.magenta}'s broadcast status is being monitored (every ${POLL_INTERVAL / 1000}s)`);
+    log('Info', C.dim, 'Press Ctrl+C to stop collecting.\n');
 
     if (!existsSync(LOG_DIR)) mkdirSync(LOG_DIR, { recursive: true });
 
@@ -354,61 +361,61 @@ async function startMonitoring(streamer, logUid = false) {
     let reconnecting = false;
     let currentLiveInfo = null;
 
-    // ── 종료 핸들러 ──
+    // -- Shutdown handler --
     const cleanup = () => {
         console.log('');
-        log('종료', C.yellow, '수집을 종료합니다...');
+        log('Exit', C.yellow, 'Stopping collection...');
         if (chat) chat.disconnect();
         if (logBuffer) {
             if (msgCount > 0 && logFile) {
-                logBuffer.append(`\n${'='.repeat(50)}\n수집 종료: ${new Date().toLocaleString('ko-KR')}\n총 수집 메시지: ${msgCount}개`);
+                logBuffer.append(`\n${'='.repeat(50)}\nCollection ended: ${new Date().toLocaleString('en-US')}\nTotal messages collected: ${msgCount}`);
             }
             logBuffer.close();
-            log('저장', C.green, `총 ${C.bold}${msgCount}${C.reset}${C.green}개 메시지 → ${logFile}`);
+            log('Saved', C.green, `${C.bold}${msgCount}${C.reset}${C.green} messages total → ${logFile}`);
         }
         process.exit(0);
     };
     process.on('SIGINT', cleanup);
     process.on('SIGTERM', cleanup);
 
-    // ── WebSocket 즉시 재연결 ──
+    // -- Immediate WebSocket reconnect --
     async function reconnect(liveInfo) {
         if (reconnecting) return;
         reconnecting = true;
 
-        log('재연결', C.yellow, `${RECONNECT_DELAY / 1000}초 후 채팅 서버에 재연결을 시도합니다...`);
+        log('Reconnect', C.yellow, `Reconnecting to the chat server in ${RECONNECT_DELAY / 1000}s...`);
         await new Promise(r => setTimeout(r, RECONNECT_DELAY));
 
         try {
-            // 방송이 아직 켜져있는지 먼저 확인
+            // First check whether the broadcast is still live
             const live = await getLiveStatus(channelId);
             if (!live || live.status !== 'OPEN' || !live.chatChannelId) {
-                log('재연결', C.yellow, '방송이 종료된 것으로 확인되어 재연결을 중단합니다.');
+                log('Reconnect', C.yellow, 'The broadcast has ended; aborting reconnect.');
                 endCollection();
                 reconnecting = false;
                 return;
             }
 
-            // 새 토큰 발급 후 재연결
+            // Issue a new token, then reconnect
             const token = await getChatToken(live.chatChannelId);
-            if (!token) throw new Error('채팅 토큰 재발급 실패');
+            if (!token) throw new Error('Failed to reissue chat token');
 
             currentLiveInfo = live;
             chat = connectChat(live.chatChannelId, token.accessToken, makeChatCallbacks(live));
             collecting = true;
         } catch (err) {
-            log('에러', C.red, `재연결 실패: ${err.message} — 다음 폴링에서 재시도합니다.`);
+            log('Error', C.red, `Reconnect failed: ${err.message} — will retry on the next poll.`);
             collecting = false;
             chat = null;
         }
         reconnecting = false;
     }
 
-    // ── 채팅 콜백 팩토리 ──
+    // -- Chat callback factory --
     function makeChatCallbacks(liveInfo) {
         return {
             onConnect() {
-                log('채팅', C.cyan, '채팅 서버 연결 완료 — 실시간 수집 중...\n');
+                log('Chat', C.cyan, 'Connected to chat server — collecting live...\n');
             },
             onChat({ uid, nickname, message }) {
                 const t = getUptime(liveInfo.openDate);
@@ -422,27 +429,27 @@ async function startMonitoring(streamer, logUid = false) {
             onDonation({ uid, nickname, message, amount }) {
                 const t = getUptime(liveInfo.openDate);
                 const uidPart = logUid ? `[${uid}] ` : '';
-                const line = `[${t}] [💰후원 ${amount.toLocaleString()}원] ${uidPart}${nickname}: ${message}`;
-                console.log(`  ${C.yellow}${C.bold}${t}  [💰후원 ${amount.toLocaleString()}원] ${nickname}: ${message}${C.reset}`);
+                const line = `[${t}] [💰Donation ${amount.toLocaleString()} KRW] ${uidPart}${nickname}: ${message}`;
+                console.log(`  ${C.yellow}${C.bold}${t}  [💰Donation ${amount.toLocaleString()} KRW] ${nickname}: ${message}${C.reset}`);
                 logBuffer?.append(line);
                 msgCount++;
             },
             onDisconnect(code) {
                 if (collecting) {
-                    log('연결끊김', C.yellow, `채팅 서버 연결이 해제되었습니다. (code: ${code || 'N/A'})`);
+                    log('Disconnected', C.yellow, `Disconnected from the chat server. (code: ${code || 'N/A'})`);
                     collecting = false;
                     chat = null;
-                    // 방송 중 끊김이면 즉시 재연결 시도
+                    // If dropped mid-broadcast, attempt an immediate reconnect
                     reconnect(liveInfo);
                 }
             },
             onError(err) {
-                log('에러', C.red, `WebSocket 오류: ${err.message}`);
+                log('Error', C.red, `WebSocket error: ${err.message}`);
             },
         };
     }
 
-    // ── 채팅 연결 시작 ──
+    // -- Start the chat connection --
     async function beginCollection(liveInfo) {
         collecting = true;
         msgCount = 0;
@@ -451,19 +458,19 @@ async function startMonitoring(streamer, logUid = false) {
         logFile = join(LOG_DIR, `${channelName}_${datestamp(startTime)}.txt`);
 
         console.log('');
-        log('🔴 뱅온', `${C.green}${C.bold}`, `${channelName}님이 방송을 시작했습니다!`);
-        log('제목', C.green, liveInfo.liveTitle || 'N/A');
-        log('파일', C.green, logFile);
+        log('🔴 LIVE', `${C.green}${C.bold}`, `${channelName} has started broadcasting!`);
+        log('Title', C.green, liveInfo.liveTitle || 'N/A');
+        log('File', C.green, logFile);
         console.log('');
 
-        // 파일 헤더
+        // File header
         const header = [
             '='.repeat(50),
-            `치지직 채팅 로그`,
-            `스트리머: ${channelName}`,
-            `방송 제목: ${liveInfo.liveTitle || 'N/A'}`,
-            `수집 시작: ${startTime.toLocaleString('ko-KR')}`,
-            `UID 기록: ${logUid ? '활성화' : '비활성화'}`,
+            `Chzzk Chat Log`,
+            `Streamer: ${channelName}`,
+            `Broadcast title: ${liveInfo.liveTitle || 'N/A'}`,
+            `Collection started: ${startTime.toLocaleString('en-US')}`,
+            `UID recording: ${logUid ? 'Enabled' : 'Disabled'}`,
             '='.repeat(50), '',
         ].join('\n');
         writeFileSync(logFile, header + '\n', 'utf8');
@@ -471,54 +478,54 @@ async function startMonitoring(streamer, logUid = false) {
 
         try {
             const token = await getChatToken(liveInfo.chatChannelId);
-            if (!token) throw new Error('채팅 토큰 발급 실패');
+            if (!token) throw new Error('Failed to obtain chat token');
 
             chat = connectChat(liveInfo.chatChannelId, token.accessToken, makeChatCallbacks(liveInfo));
         } catch (err) {
-            log('에러', C.red, `채팅 연결 실패: ${err.message}`);
+            log('Error', C.red, `Chat connection failed: ${err.message}`);
             collecting = false;
         }
     }
 
-    // ── 수집 종료 처리 ──
+    // -- Handle end of collection --
     function endCollection() {
         collecting = false;
         if (chat) { chat.disconnect(); chat = null; }
 
         console.log('');
-        log('⚫ 방종', `${C.red}${C.bold}`, `${channelName}님의 방송이 종료되었습니다.`);
+        log('⚫ OFFLINE', `${C.red}${C.bold}`, `${channelName}'s broadcast has ended.`);
 
         if (logBuffer) {
             if (msgCount > 0 && logFile) {
-                logBuffer.append(`\n${'='.repeat(50)}\n수집 종료: ${new Date().toLocaleString('ko-KR')}\n총 수집 메시지: ${msgCount}개`);
+                logBuffer.append(`\n${'='.repeat(50)}\nCollection ended: ${new Date().toLocaleString('en-US')}\nTotal messages collected: ${msgCount}`);
             }
             logBuffer.close();
             logBuffer = null;
-            log('저장', C.green, `총 ${C.bold}${msgCount}${C.reset}${C.green}개 메시지 저장 완료`);
+            log('Saved', C.green, `Saved ${C.bold}${msgCount}${C.reset}${C.green} messages total`);
         }
         console.log('');
-        log('모니터링', C.magenta, '방송 대기 상태로 전환합니다...\n');
+        log('Monitor', C.magenta, 'Switching to waiting-for-broadcast mode...\n');
     }
 
-    // ── 주기적 폴링 ──
+    // -- Periodic polling --
     async function poll() {
         try {
             const live = await getLiveStatus(channelId);
 
             if (live && live.status === 'OPEN' && live.chatChannelId) {
-                // 방송 중 + 아직 수집 안 하고 있으면 시작
+                // Live + not yet collecting => start
                 if (!collecting && !reconnecting) await beginCollection(live);
             } else {
-                // 방송 종료 또는 오프라인
+                // Broadcast ended or offline
                 if (collecting) endCollection();
-                else if (!reconnecting) process.stdout.write(`\r${C.gray}[${now()}] [대기중] ${channelName}님의 방송을 기다리는 중...${C.reset}  `);
+                else if (!reconnecting) process.stdout.write(`\r${C.gray}[${now()}] [Waiting] Waiting for ${channelName} to go live...${C.reset}  `);
             }
         } catch (err) {
-            // 네트워크 오류
+            // Network error
             if (collecting) {
-                log('경고', C.yellow, `상태 확인 중 네트워크 오류: ${err.message} (수집은 계속됩니다)`);
+                log('Warning', C.yellow, `Network error while checking status: ${err.message} (collection continues)`);
             } else {
-                process.stdout.write(`\r${C.gray}[${now()}] [대기중] 상태 확인 중... (재시도)${C.reset}         `);
+                process.stdout.write(`\r${C.gray}[${now()}] [Waiting] Checking status... (retrying)${C.reset}         `);
             }
         }
     }
@@ -527,65 +534,66 @@ async function startMonitoring(streamer, logUid = false) {
     setInterval(poll, POLL_INTERVAL);
 }
 
-// ===== 메인 =====
+// ===== Main =====
 
 async function main() {
     console.log(`
 ${C.cyan}${C.bold}╔══════════════════════════════════════════════╗
-║        치지직 실시간 채팅 수집기 v1.2.3      ║
+║       Chzzk Live Chat Collector v1.2.3       ║
 ╚══════════════════════════════════════════════╝${C.reset}
 `);
 
     const rl = createInterface({ input: process.stdin, output: process.stdout });
     let streamer = null;
 
-    // ── 검색 루프 (확인될 때까지 반복) ──
+    // -- Search loop (repeats until confirmed) --
     while (!streamer) {
-        const input = (await ask(rl, `${C.yellow}스트리머 이름 또는 채널 ID를 입력하세요:${C.reset} `)).trim();
-        if (!input) { log('에러', C.red, '입력값이 비어있습니다.\n'); continue; }
+        const input = (await ask(rl, `${C.yellow}Enter a streamer name or channel ID:${C.reset} `)).trim();
+        if (!input) { log('Error', C.red, 'Input is empty.\n'); continue; }
 
-        log('검색', C.cyan, `"${input}" 검색 중...`);
+        log('Search', C.cyan, `Searching for "${input}"...`);
 
         try {
             const isId = /^[0-9a-f]{32}$/i.test(input);
             const result = isId ? await getChannelByID(input) : await searchStreamer(input);
 
             if (!result) {
-                log('결과', C.red, '스트리머를 찾을 수 없습니다. 다시 입력해 주세요.\n');
+                log('Result', C.red, 'Streamer not found. Please try again.\n');
                 continue;
             }
 
-            // 결과 표시
+            // Display the result
             console.log(`
-${C.green}${C.bold}┌─ 검색 결과 ─────────────────────────────────┐${C.reset}
-  스트리머:  ${C.bold}${C.cyan}${result.channelName}${C.reset}
-  채널 ID:  ${C.dim}${result.channelId}${C.reset}${
+${C.green}${C.bold}┌─ Search Result ─────────────────────────────┐${C.reset}
+  Streamer:   ${C.bold}${C.cyan}${result.channelName}${C.reset}
+  Channel ID: ${C.dim}${result.channelId}${C.reset}${
     result.followerCount != null
-        ? `\n  팔로워:   ${result.followerCount.toLocaleString()}명` : ''}
+        ? `\n  Followers:  ${result.followerCount.toLocaleString()}` : ''}
 ${C.green}${C.bold}└─────────────────────────────────────────────┘${C.reset}
-  ${C.yellow}이 스트리머가 맞는지 해당 링크를 확인하세요:${C.reset}
+  ${C.yellow}Check this link to confirm it is the right streamer:${C.reset}
   ${C.cyan}${C.bold}https://chzzk.naver.com/${result.channelId}${C.reset}
 `);
 
-            const confirm = (await ask(rl, `${C.yellow}수집을 시작하시겠습니까? (Y/n):${C.reset} `)).trim();
+            const confirm = (await ask(rl, `${C.yellow}Start collecting? (Y/n):${C.reset} `)).trim();
             if (confirm.toLowerCase() === 'n') { console.log(''); continue; }
 
             streamer = result;
         } catch (err) {
-            log('에러', C.red, `검색 중 오류: ${err.message}\n`);
+            log('Error', C.red, `Error during search: ${err.message}\n`);
         }
     }
 
-    // ── UID 기록 여부 확인 ──
+    // -- Ask whether to record UIDs --
     console.log(`
-${C.cyan}${C.bold}┌─ UID 기록 설정 ─────────────────────────────┐${C.reset}
-  사용자 고유 ID(UID)를 로그 파일에 기록할지
-  선택하세요. UID는 닉네임 변경 시에도 동일한
-  사용자를 식별할 수 있는 해시값입니다.
+${C.cyan}${C.bold}┌─ UID Recording Setting ─────────────────────┐${C.reset}
+  Choose whether to record each user's unique
+  ID (UID) in the log file. The UID is a hash
+  that identifies the same user even after a
+  nickname change.
 ${C.cyan}${C.bold}└─────────────────────────────────────────────┘${C.reset}`);
-    const uidAnswer = (await ask(rl, `${C.yellow}UID를 로그에 기록하시겠습니까? (y/N):${C.reset} `)).trim();
+    const uidAnswer = (await ask(rl, `${C.yellow}Record UIDs in the log? (y/N):${C.reset} `)).trim();
     const logUid = uidAnswer.toLowerCase() === 'y';
-    log('설정', C.cyan, `UID 기록: ${logUid ? `${C.green}활성화` : `${C.dim}비활성화`}${C.reset}`);
+    log('Setting', C.cyan, `UID recording: ${logUid ? `${C.green}Enabled` : `${C.dim}Disabled`}${C.reset}`);
 
     rl.close();
     console.log('');
@@ -594,6 +602,6 @@ ${C.cyan}${C.bold}└───────────────────�
 }
 
 main().catch(err => {
-    log('치명적 오류', C.red, err.message);
+    log('Fatal error', C.red, err.message);
     process.exit(1);
 });

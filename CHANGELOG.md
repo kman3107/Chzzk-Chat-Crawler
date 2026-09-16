@@ -1,31 +1,37 @@
-# 변경 이력 (Changelog)
+# Changelog (변경 이력)
 
-이 문서는 **치지직 실시간 채팅 수집기**의 모든 주요 변경 사항을 기록합니다.
+This document records all significant changes to the **Chzzk Live Chat Collector**.
+
+## [Unreleased]
+
+### 🛠 Changed & Fixed
+- **English localization**: All console prompts, status messages, and log file contents are now in English. Log timestamps now use the `00h 00m 00s` format, emoticons are recorded as `[Emoticon]`, and donations as `[💰Donation N KRW]`. Documentation, code comments, and the release workflow were translated as well.
+- Note: log files produced by this version are not textually identical to those from earlier versions; update any scripts that parse the old Korean log format.
 
 ## [v1.2.3] - 2026-09-01
 
-### 🛠 수정 및 개선 (Changed & Fixed)
-- **0원 후원 버그 수정**: 구독이나 기타 시스템 알림 등 후원 금액이 없는 이벤트(cmd 93102)가 "0원 후원"으로 오표기되던 문제를 수정. 실제 금액이 있는 경우만 후원으로 처리하고 나머지는 시스템 채팅으로 분류하도록 개선.
+### 🛠 Changed & Fixed
+- **Fixed the 0-won donation bug**: Fixed an issue where events with no donation amount (cmd 93102) — such as subscriptions and other system notifications — were mislabelled as "0 won donations." Improved so that only events with an actual amount are treated as donations, and the rest are classified as system chat.
 
 ## [v1.2.2] - 2026-08-15
 
-### 🛠 수정 및 개선 (Changed & Fixed)
-- **임시 차단 및 제한 해제 시스템 알림 필터링**: 스트리머/매니저의 시청자 임시 차단 및 해제 시 수신되는 시스템 알림 메시지(`채팅 참여가 제한되었습니다`, `임시 제한이 해제되었습니다` 등)가 후원 메시지로 오인되어 수집되던 현상을 해결하고 수집 대상에서 제외하도록 필터링 로직 추가.
+### 🛠 Changed & Fixed
+- **Filtering of temporary-ban and restriction-lifted system notices**: Resolved a problem where the system notification messages received when a streamer/manager temporarily bans or unbans a viewer (`채팅 참여가 제한되었습니다` = "Chat participation has been restricted", `임시 제한이 해제되었습니다` = "The temporary restriction has been lifted", etc.) were mistaken for donation messages and collected. Added filtering logic to exclude them from collection.
 
 ## [v1.0.0] - 2026-05-26
 
-### ✨ 추가 (Added)
-- **실시간 채팅 수집 기능 도입**: 스트리머 채널 ID를 기반으로 공식 웹소켓(WebSocket)에 연결하여 실시간으로 채팅과 후원 데이터를 수집.
-- **스트리머 검색 기능**: 닉네임만 입력해도 내부적으로 네이버 치지직 검색 API를 호출하여 채널 ID를 자동으로 추출하는 로직 구현.
-- **방종/뱅온 감지 기능**: 방송이 오프라인일 때 주기적(30초)으로 폴링하여 대기하다가, 방송이 켜지면 즉각적으로 웹소켓 연결을 수립하는 기능 탑재.
-- **로그 저장 기능**: 콘솔 출력뿐만 아니라 `logs` 디렉토리에 텍스트 파일 형식으로 자동 영구 저장.
-- **멀티 플랫폼 실행 파일 (pkg)**: Node.js가 설치되지 않은 환경(Windows, macOS, Linux)에서도 더블클릭만으로 실행되도록 `esbuild`와 `@yao-pkg/pkg`를 이용한 자동 빌드 시스템 구축.
+### ✨ Added
+- **Introduced live chat collection**: Connects to the official WebSocket based on the streamer's channel ID and collects chat and donation data in real time.
+- **Streamer search**: Implemented logic that calls the Naver Chzzk search API internally to automatically extract the channel ID from nothing more than a nickname.
+- **Stream start/end detection**: Polls periodically (every 30 seconds) while the broadcast is offline, and immediately establishes the WebSocket connection as soon as the broadcast goes live.
+- **Log saving**: In addition to console output, automatically and permanently saves to the `logs` directory as text files.
+- **Multi-platform executables (pkg)**: Built an automated build system using `esbuild` and `@yao-pkg/pkg` so the program runs with a double-click even in environments without Node.js installed (Windows, macOS, Linux).
 
-### 🛠 수정 및 개선 (Changed & Fixed)
-- **채팅 누락 버그 해결**: 치지직 웹소켓 서버의 Ping(`cmd: 0`) 신호에 주기적으로 Pong(`cmd: 10000`)으로 정확히 응답하도록 개선하여 간헐적인 강제 연결 종료 및 채팅 누락 현상 완벽 해결.
-- **타임스탬프 로직 변경**: 채팅에 기록되는 시간이 현재 로컬 시간이 아닌, 해당 방송의 **실제 방송 진행 시간(경과 시간)**으로 `HH시간 MM분 SS초` 포맷으로 찍히도록 고도화.
-- **이모티콘 및 특수 문자 정규화**:
-  - `{:d_126:}` 같은 난해한 이모티콘 텍스트 코드를 `[이모티콘]`으로 깔끔하게 변환.
-  - 텍스트 없이 단독으로 전송된 스티커(`msgTypeCode === 10` 등)가 빈 메시지로 누락되던 현상을 해결하고 정상적으로 `[이모티콘]`으로 기록되도록 처리.
-- **익명 후원자 표기 변경**: 후원자 닉네임이 없을 경우 기존 '알 수 없음' 대신 사용자 친화적인 '익명의 후원자'로 표기하도록 변경.
-- **실행 파일 패스워킹 최적화**: 가상 파일 시스템(`/snapshot`)에서 실행될 때 `import.meta.url` 관련 에러가 발생하는 것을 방지하기 위해 `process.cwd()` 기반의 상대 경로 로직으로 수정.
+### 🛠 Changed & Fixed
+- **Fixed dropped-chat bug**: Improved so that it responds accurately and periodically with Pong (`cmd: 10000`) to the Chzzk WebSocket server's Ping (`cmd: 0`) signal, completely resolving the intermittent forced disconnections and dropped chat messages.
+- **Changed timestamp logic**: Upgraded so that the time recorded on each chat message is not the current local time but the **actual elapsed broadcast time** of that stream, in `HH시간 MM분 SS초` (HH hours MM minutes SS seconds) format.
+- **Emoticon and special character normalization**:
+  - Cleanly converts cryptic emoticon text codes such as `{:d_126:}` into `[이모티콘]` ("[Emoticon]").
+  - Resolved an issue where stickers sent on their own with no text (`msgTypeCode === 10`, etc.) were dropped as empty messages, so they are now correctly recorded as `[이모티콘]` ("[Emoticon]").
+- **Changed anonymous supporter label**: When a supporter has no nickname, changed the label from the previous '알 수 없음' ("Unknown") to the more user-friendly '익명의 후원자' ("Anonymous supporter").
+- **Optimized executable path handling**: Changed to `process.cwd()`-based relative path logic to prevent `import.meta.url` errors that occur when running inside the virtual file system (`/snapshot`).

@@ -1,10 +1,10 @@
 /**
- * macOS 바이너리 자동 서명 스크립트
+ * Automatic macOS binary signing script
  *
- * Mac 없이 Linux에서 rcodesign(apple-platform-rs)을 사용해
- * dist/의 macOS 바이너리에 ad-hoc 서명을 적용합니다.
+ * Applies an ad-hoc signature to the macOS binaries in dist/ using
+ * rcodesign (apple-platform-rs) on Linux, without needing a Mac.
  *
- * rcodesign이 없으면 자동으로 다운로드합니다.
+ * Downloads rcodesign automatically if it is not present.
  */
 
 import { execSync, spawnSync } from 'child_process';
@@ -22,7 +22,7 @@ const RCODESIGN_VERSION = '0.29.0';
 const RCODESIGN_RELEASES = {
     'linux-arm64':  `https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/${RCODESIGN_VERSION}/apple-codesign-${RCODESIGN_VERSION}-aarch64-unknown-linux-musl.tar.gz`,
     'linux-x64':    `https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/${RCODESIGN_VERSION}/apple-codesign-${RCODESIGN_VERSION}-x86_64-unknown-linux-musl.tar.gz`,
-    'darwin-arm64': null, // Mac에서는 codesign 사용
+    'darwin-arm64': null, // On Mac, the built-in codesign is used
     'darwin-x64':   null,
     'win32-x64':    null,
 };
@@ -32,58 +32,58 @@ const MAC_BINARIES = [
     join(DIST, 'chzzk-chat-collector-macos-arm64'),
 ];
 
-function log(msg) { console.log(`  \x1b[36m[서명]\x1b[0m ${msg}`); }
-function warn(msg) { console.log(`  \x1b[33m[경고]\x1b[0m ${msg}`); }
+function log(msg) { console.log(`  \x1b[36m[Sign]\x1b[0m ${msg}`); }
+function warn(msg) { console.log(`  \x1b[33m[Warn]\x1b[0m ${msg}`); }
 function ok(msg)   { console.log(`  \x1b[32m[✓]\x1b[0m ${msg}`); }
 
-// ── Mac인 경우: 기본 codesign 사용 ──
+// -- On Mac: use the built-in codesign --
 function signWithCodesign(bin) {
-    log(`codesign 서명 중: ${bin}`);
+    log(`Signing with codesign: ${bin}`);
     const r = spawnSync('codesign', ['--sign', '-', bin], { stdio: 'inherit' });
-    if (r.status !== 0) throw new Error(`codesign 실패: ${bin}`);
-    ok(`서명 완료: ${bin}`);
+    if (r.status !== 0) throw new Error(`codesign failed: ${bin}`);
+    ok(`Signed: ${bin}`);
 }
 
-// ── Linux/Windows: rcodesign 다운로드 후 사용 ──
+// -- On Linux/Windows: download rcodesign, then use it --
 function getRcodesignPath() {
     const platform = `${os.platform()}-${os.arch() === 'arm64' ? 'arm64' : 'x64'}`;
     const toolBin = join(TOOLS_DIR, 'rcodesign');
     if (existsSync(toolBin)) return toolBin;
 
     const url = RCODESIGN_RELEASES[platform];
-    if (!url) throw new Error(`이 플랫폼(${platform})에서는 rcodesign 자동 설치가 지원되지 않습니다.`);
+    if (!url) throw new Error(`Automatic rcodesign installation is not supported on this platform (${platform}).`);
 
-    log(`rcodesign v${RCODESIGN_VERSION} 다운로드 중...`);
+    log(`Downloading rcodesign v${RCODESIGN_VERSION}...`);
     mkdirSync(TOOLS_DIR, { recursive: true });
 
     const tmpTar = join(os.tmpdir(), 'rcodesign.tar.gz');
     execSync(`curl -sL "${url}" -o "${tmpTar}"`);
     execSync(`tar -xzf "${tmpTar}" -C "${TOOLS_DIR}" --strip-components=1 --wildcards "*/rcodesign"`);
 
-    if (!existsSync(toolBin)) throw new Error('rcodesign 압축 해제 실패');
+    if (!existsSync(toolBin)) throw new Error('Failed to extract rcodesign');
     chmodSync(toolBin, 0o755);
-    ok('rcodesign 준비 완료');
+    ok('rcodesign ready');
     return toolBin;
 }
 
 function signWithRcodesign(rcodesign, bin) {
-    log(`rcodesign 서명 중: ${bin}`);
+    log(`Signing with rcodesign: ${bin}`);
     const r = spawnSync(rcodesign, ['sign', bin], { stdio: 'inherit' });
-    if (r.status !== 0) throw new Error(`rcodesign 서명 실패: ${bin}`);
-    ok(`서명 완료: ${bin}`);
+    if (r.status !== 0) throw new Error(`rcodesign signing failed: ${bin}`);
+    ok(`Signed: ${bin}`);
 }
 
-// ── 메인 ──
+// -- Main --
 const platform = os.platform();
 const missing = MAC_BINARIES.filter(b => !existsSync(b));
 
 if (missing.length === MAC_BINARIES.length) {
-    warn('macOS 바이너리를 찾을 수 없습니다. 서명 단계를 건너뜁니다.');
+    warn('No macOS binaries found. Skipping the signing step.');
     process.exit(0);
 }
 
 const targets = MAC_BINARIES.filter(b => existsSync(b));
-console.log(`\n  macOS 바이너리 서명 (${targets.length}개)\n`);
+console.log(`\n  Signing macOS binaries (${targets.length})\n`);
 
 try {
     if (platform === 'darwin') {
@@ -94,8 +94,8 @@ try {
     }
     console.log('');
 } catch (err) {
-    warn(`서명 실패: ${err.message}`);
-    warn('macOS 바이너리는 Apple Silicon(M1/M2/M3)에서 실행되지 않을 수 있습니다.');
-    warn('Intel Mac에서는 터미널 실행 시 quarantine 해제 후 사용 가능합니다.');
-    process.exit(0); // 빌드 전체를 실패시키지는 않음
+    warn(`Signing failed: ${err.message}`);
+    warn('The macOS binaries may not run on Apple Silicon (M1/M2/M3).');
+    warn('On Intel Macs, they can be used from the terminal after removing the quarantine attribute.');
+    process.exit(0); // Do not fail the whole build
 }
