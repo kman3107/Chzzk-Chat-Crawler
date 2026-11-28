@@ -16,7 +16,7 @@ It is built on Node.js, but it is **packaged as a standalone executable (.exe an
 - **User unique ID (UID) collection**: Collects a hash-based unique ID that identifies the same user even if their nickname changes. At startup you can choose whether to record it in the log file.
 - **Readable logging**:
   - Handles `Anonymous supporter` labelling and states donation amounts explicitly
-  - Cleanly normalizes both standalone emoticons and in-text emoticons to `[Emoticon]`
+  - Writes emotes out readably: Chzzk's built-in emotes become a matching emoji (👏 😭 ❤️) or an English label (`:thanks:`, `:goodplay:`), channel/subscriber emotes appear by name (`:moneeClap:`), and LCK/MLB emotes as team or play names (`:T1:`, `:homeRun:`). Emotes that can't be identified fall back to `[Emoticon]`. Labels are highlighted in the terminal.
   - The timestamp in front of each message is calculated accurately as **elapsed broadcast time** (e.g. `02h 15m 30s`)
 - **Single executable**: Windows users can just double-click it like a GUI program; a terminal (CMD) window opens and it runs automatically.
 

@@ -3,6 +3,7 @@ import WebSocket from 'ws';
 import { createInterface } from 'readline';
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'fs';
 import { join } from 'path';
+import { highlightEmotes, renderEmotes } from './emotes.js';
 import { Glossary, SHUTDOWN_GRACE, TranslationSession, parseArgs, setupTranslation } from './translator.js';
 
 // ===== Configuration =====
@@ -237,7 +238,7 @@ function connectChat(chatChannelId, accessToken, callbacks) {
 
                         let msg = m.msg || '';
                         if (!msg && m.msgTypeCode) msg = '[Emoticon]';
-                        const cleanMsg = msg.replace(/\{:[^}]+:\}/g, '[Emoticon]');
+                        const { text: cleanMsg, emotes } = renderEmotes(msg);
 
                         // Ignore system restriction / ban notices, etc.
                         if (isSystemNotice(cleanMsg)) continue;
@@ -250,6 +251,7 @@ function connectChat(chatChannelId, accessToken, callbacks) {
                                 uid,
                                 nickname: profile.nickname || 'Anonymous supporter',
                                 message: cleanMsg,
+                                emotes,
                                 amount,
                             });
                         } else {
@@ -257,6 +259,7 @@ function connectChat(chatChannelId, accessToken, callbacks) {
                                 uid,
                                 nickname,
                                 message: cleanMsg,
+                                emotes,
                             });
                         }
                     } catch { /* Skip items that fail to parse */ }
@@ -270,7 +273,7 @@ function connectChat(chatChannelId, accessToken, callbacks) {
                         const profile = parseJson(m.profile);
                         const extras = parseJson(m.extras);
                         const amount = parseAmount(extras, m);
-                        const cleanMsg = (m.msg || '').replace(/\{:[^}]+:\}/g, '[Emoticon]');
+                        const { text: cleanMsg, emotes } = renderEmotes(m.msg || '');
 
                         // Ignore system restriction / ban notices, etc.
                         if (isSystemNotice(cleanMsg)) continue;
@@ -283,6 +286,7 @@ function connectChat(chatChannelId, accessToken, callbacks) {
                                 uid,
                                 nickname,
                                 message: cleanMsg,
+                                emotes,
                                 amount,
                             });
                         } else {
@@ -290,6 +294,7 @@ function connectChat(chatChannelId, accessToken, callbacks) {
                                 uid,
                                 nickname: profile.nickname || 'System',
                                 message: cleanMsg,
+                                emotes,
                             });
                         }
                     } catch { /* Skip items that fail to parse */ }
@@ -430,27 +435,27 @@ async function startMonitoring(streamer, logUid = false, translation = null) {
             onConnect() {
                 log('Chat', C.cyan, 'Connected to chat server — collecting live...\n');
             },
-            onChat({ uid, nickname, message }) {
+            onChat({ uid, nickname, message, emotes = [] }) {
                 const t = getUptime(liveInfo.openDate);
                 const uidPart = logUid ? `[${uid}] ` : '';
                 const line = `[${t}] ${uidPart}${nickname}: ${message}`;
                 if (translator) {
-                    translator.push({ t, uid, nickname, message });
+                    translator.push({ t, uid, nickname, message, emotes });
                 } else {
                     const consoleUid = logUid ? `${C.dim}(${uid})${C.reset} ` : '';
-                    console.log(`  ${C.gray}${t}${C.reset}  ${consoleUid}${C.cyan}${nickname}${C.reset}: ${message}`);
+                    console.log(`  ${C.gray}${t}${C.reset}  ${consoleUid}${C.cyan}${nickname}${C.reset}: ${highlightEmotes(message, emotes)}`);
                 }
                 logBuffer?.append(line);
                 msgCount++;
             },
-            onDonation({ uid, nickname, message, amount }) {
+            onDonation({ uid, nickname, message, emotes = [], amount }) {
                 const t = getUptime(liveInfo.openDate);
                 const uidPart = logUid ? `[${uid}] ` : '';
                 const line = `[${t}] [💰Donation ${amount.toLocaleString()} KRW] ${uidPart}${nickname}: ${message}`;
                 if (translator) {
-                    translator.push({ t, uid, nickname, message, amount });
+                    translator.push({ t, uid, nickname, message, emotes, amount });
                 } else {
-                    console.log(`  ${C.yellow}${C.bold}${t}  [💰Donation ${amount.toLocaleString()} KRW] ${nickname}: ${message}${C.reset}`);
+                    console.log(`  ${C.yellow}${C.bold}${t}  [💰Donation ${amount.toLocaleString()} KRW] ${nickname}: ${highlightEmotes(message, emotes, C.yellow + C.bold)}${C.reset}`);
                 }
                 logBuffer?.append(line);
                 msgCount++;

@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { highlightEmotes } from './emotes.js';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'fs';
 import { join } from 'path';
 
@@ -291,18 +292,61 @@ const SHORTCUTS = [
     [/^(\[Emoticon\])+$/, null], [/^[?!.~^]+$/, null],
 ];
 
-/** Translate lines made only of jamo slang / emoticons / punctuation; null if the LLM is needed */
-export function shortcutTranslate(text) {
+/** Text with the given emote strings cut out */
+function withoutEmotes(text, emotes) {
+    let out = text;
+    for (const e of emotes) out = out.split(e).join('');
+    return out;
+}
+
+/** Translate lines made only of jamo slang / emotes / punctuation; null if the LLM is needed */
+export function shortcutTranslate(text, emotes = []) {
     const trimmed = text.trim();
     if (!trimmed) return trimmed;
-    if (!HANGUL.test(trimmed)) return trimmed; // Already English, numbers, URLs...
+    // Already English, numbers, URLs, emote names... (emote labels may contain Hangul)
+    if (!HANGUL.test(withoutEmotes(trimmed, emotes))) return trimmed;
     const out = [];
     for (const token of trimmed.split(/\s+/)) {
+        if (!withoutEmotes(token, emotes)) { out.push(token); continue; } // Emotes only
         const rule = SHORTCUTS.find(([re]) => re.test(token));
         if (!rule) return null;
         out.push(rule[1] ?? token);
     }
     return out.join(' ');
+}
+
+function escapeRegExp(s) {
+    return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Swap emotes for [E1], [E2]... so the model cannot translate or drop them.
+ * @returns {{ text: string, slots: string[] }} slots[n - 1] is the emote behind [En]
+ */
+function maskEmotes(text, emotes) {
+    const unique = [...new Set(emotes)].sort((a, b) => b.length - a.length);
+    if (!unique.length) return { text, slots: [] };
+    const slots = [];
+    const masked = text.replace(new RegExp(unique.map(escapeRegExp).join('|'), 'g'), (e) => {
+        slots.push(e);
+        return `[E${slots.length}]`;
+    });
+    return { text: masked, slots };
+}
+
+/** Put the emotes back; any the model left out are added at the end */
+function unmaskEmotes(text, slots) {
+    if (!slots.length) return text;
+    const used = new Set();
+    let out = text.replace(/\[E(\d+)\]/g, (tag, n) => {
+        const e = slots[Number(n) - 1];
+        if (e === undefined) return '';
+        used.add(Number(n) - 1);
+        return e;
+    });
+    const missing = slots.filter((_, i) => !used.has(i));
+    if (missing.length) out = `${out.trimEnd()} ${missing.join(' ')}`;
+    return out.replace(/ {2,}/g, ' ').trim();
 }
 
 // ===== Prompt =====
@@ -312,7 +356,8 @@ const SYSTEM_PROMPT = `You translate live chat from a Korean livestream on Chzzk
 Rules:
 - Translate the meaning and tone, not word for word. Keep it short, casual and natural, like real English stream chat.
 - Turn Korean slang into equivalent English slang (ㅋㅋㅋ -> lol, ㅠㅠ -> T_T, ㄷㄷ -> whoa).
-- Keep [Emoticon] tokens, URLs, numbers and English words exactly as they are.
+- [E1], [E2]... are emotes. Keep every one of them exactly as written, where it fits naturally in the sentence.
+- Keep URLs, numbers and English words exactly as they are.
 - Never translate or change usernames. Chat often addresses the streamer or other users by name.
 - Use the glossary when one of its terms appears. It overrides your own guesses.
 - Recent chat is only there so you understand the conversation. Do not translate it again.
@@ -354,7 +399,7 @@ function buildUserPrompt({ streamer, liveInfo, glossary, history, batch }) {
         parts.push(`Recent chat (context only, already translated):\n${history.map(h => `${h.nickname}: ${h.message}  =>  ${h.en}`).join('\n')}`);
     }
 
-    const lines = batch.map(b => JSON.stringify({ id: b.id, user: b.nickname, text: b.message, ...(b.amount ? { donation_krw: b.amount } : {}) }));
+    const lines = batch.map(b => JSON.stringify({ id: b.id, user: b.nickname, text: b.masked.text, ...(b.amount ? { donation_krw: b.amount } : {}) }));
     parts.push(`Translate these new messages:\n${lines.join('\n')}`);
     return parts.join('\n\n');
 }
@@ -423,7 +468,9 @@ export class TranslationSession {
     push(item) {
         if (this.closed) return;
         const entry = { ...item, id: this.nextId++, at: Date.now(), en: null, failed: false };
-        const quick = shortcutTranslate(item.message);
+        entry.emotes = item.emotes || [];
+        entry.masked = maskEmotes(item.message, entry.emotes);
+        const quick = shortcutTranslate(item.message, entry.emotes);
         if (quick !== null) { entry.en = quick; entry.quick = true; }
         this.queue.push(entry);
 
@@ -508,7 +555,7 @@ export class TranslationSession {
         for (const b of batch) {
             const en = byId.get(b.id);
             if (typeof en === 'string' && en.trim()) {
-                b.en = en.trim();
+                b.en = unmaskEmotes(en.trim(), b.masked.slots);
                 this.history.push({ nickname: b.nickname, message: b.message, en: b.en });
             } else if (!b.retried) {
                 // Small models sometimes skip a line; give it one more try in the next batch
@@ -548,13 +595,13 @@ export class TranslationSession {
         const indent = ' '.repeat(2 + m.t.length + 2);
         const showOriginal = m.en !== null && !m.quick && m.en !== m.message.trim();
         if (m.amount) {
-            console.log(`  ${C.yellow}${C.bold}${m.t}  [💰Donation ${m.amount.toLocaleString()} KRW] ${m.nickname}: ${text}${C.reset}`);
+            console.log(`  ${C.yellow}${C.bold}${m.t}  [💰Donation ${m.amount.toLocaleString()} KRW] ${m.nickname}: ${highlightEmotes(text, m.emotes, C.yellow + C.bold)}${C.reset}`);
         } else {
             const color = m.failed ? C.gray : nickColor(m.nickname);
             const consoleUid = this.logUid ? `${C.dim}(${m.uid})${C.reset} ` : '';
-            console.log(`  ${C.gray}${m.t}${C.reset}  ${consoleUid}${color}${m.nickname}${C.reset}: ${m.failed ? C.gray : ''}${text}${C.reset}`);
+            console.log(`  ${C.gray}${m.t}${C.reset}  ${consoleUid}${color}${m.nickname}${C.reset}: ${m.failed ? C.gray : ''}${highlightEmotes(text, m.emotes, m.failed ? C.gray : '')}${C.reset}`);
         }
-        if (showOriginal) console.log(`${indent}${C.gray}${C.dim}${m.message}${C.reset}`);
+        if (showOriginal) console.log(`${indent}${C.gray}${C.dim}${highlightEmotes(m.message, m.emotes, C.gray + C.dim)}${C.reset}`);
     }
 
     /**
