@@ -96,7 +96,39 @@ Record UIDs in the log? (y/N):
   [00h 01m 23s] [a1b2c3d4...] Nickname: message text
   ```
 
-### 5. Check the logs
+### 5. Chat translation (optional)
+
+Next, it asks whether to translate chat into English with an LLM running on your own machine. Any OpenAI-compatible server works (llama.cpp's `llama-server`, LM Studio, Ollama, ...).
+
+```
+Translate chat? (y/N): y
+OpenAI-compatible endpoint [http://127.0.0.1:9931/v1]:
+```
+
+- Press Enter for the default (llama.cpp's port 9931; if nothing answers there, the old default 8080 is tried). `127.0.0.1:9931` and `http://host:port/v1` forms are both accepted.
+- The server is checked right away and its model is shown for confirmation. The endpoint and model are remembered in `translate-settings.json` for next time.
+- The terminal shows the English line with the original Korean dimmed underneath. The original log is not changed; translations go to `StreamerName_YYYYMMDD_HHMMSS_en.txt` next to it. Lines the model could not translate are marked `[untranslated]`.
+
+Command-line shortcuts:
+
+| Flag | Effect |
+|------|--------|
+| `--translate` | Answer "yes" to the translation question |
+| `--no-translate` | Skip translation without asking |
+| `--endpoint <url>` | Use this server without asking (implies `--translate`) |
+| `--model <id>` | Use this model instead of picking one |
+| `--api-key <key>` | API key, if the server needs one (or set `TRANSLATE_API_KEY`) |
+
+**Glossaries**: slang, game terms and in-jokes are what small models get wrong most, so a `glossary` folder is created next to the program:
+
+- `glossary/base.json`: general Korean internet and Chzzk slang
+- `glossary/games/*.json`: loaded automatically when the stream category matches `categories` (e.g. `Teamfight_Tactics`; a trailing `*` matches a prefix, such as `World_of_Warcraft*`)
+- `glossary/streamers/<StreamerName>.json`: nicknames, in-jokes and notes for one streamer (created empty on first use)
+- `glossary/streamers/<StreamerName>.unknown.txt`: terms the model was unsure about, with the message they appeared in. Review it now and then and add good entries to a glossary.
+
+Only the entries whose Korean term appears in the current messages are sent to the model, so glossaries can grow large. Files are re-read at every broadcast start and category change.
+
+### 6. Check the logs
 
 A `logs` folder is created automatically in the same location as the executable,
 and the chat history is saved in real time in the format `StreamerName_YYYYMMDD_HHMMSS.txt`.

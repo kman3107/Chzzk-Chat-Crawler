@@ -3,6 +3,7 @@ import WebSocket from 'ws';
 import { createInterface } from 'readline';
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'fs';
 import { join } from 'path';
+import { Glossary, SHUTDOWN_GRACE, TranslationSession, parseArgs, setupTranslation } from './translator.js';
 
 // ===== Configuration =====
 const LOG_DIR = join(process.cwd(), 'logs');
@@ -154,6 +155,8 @@ async function getLiveStatus(channelId) {
             liveTitle: data.content.liveTitle,
             chatChannelId: data.content.chatChannelId,
             openDate: data.content.openDate,
+            liveCategory: data.content.liveCategory,
+            liveCategoryValue: data.content.liveCategoryValue,
         };
     }
     return null;
@@ -344,7 +347,7 @@ class LogBuffer {
 
 // ===== Monitoring & collection =====
 
-async function startMonitoring(streamer, logUid = false) {
+async function startMonitoring(streamer, logUid = false, translation = null) {
     const { channelId, channelName } = streamer;
 
     log('Monitor', C.magenta,
@@ -360,18 +363,28 @@ async function startMonitoring(streamer, logUid = false) {
     let msgCount = 0;
     let reconnecting = false;
     let currentLiveInfo = null;
+    let translator = null;
+    const glossary = translation ? new Glossary(channelName) : null;
+
+    const footer = () => `\n${'='.repeat(50)}\nCollection ended: ${new Date().toLocaleString('en-US')}\nTotal messages collected: ${msgCount}`;
 
     // -- Shutdown handler --
-    const cleanup = () => {
+    let stopping = false;
+    const cleanup = async () => {
+        if (stopping) process.exit(0); // Second Ctrl+C: exit right away
+        stopping = true;
         console.log('');
         log('Exit', C.yellow, 'Stopping collection...');
         if (chat) chat.disconnect();
         if (logBuffer) {
-            if (msgCount > 0 && logFile) {
-                logBuffer.append(`\n${'='.repeat(50)}\nCollection ended: ${new Date().toLocaleString('en-US')}\nTotal messages collected: ${msgCount}`);
-            }
+            if (msgCount > 0 && logFile) logBuffer.append(footer());
             logBuffer.close();
             log('Saved', C.green, `${C.bold}${msgCount}${C.reset}${C.green} messages total → ${logFile}`);
+        }
+        if (translator) {
+            log('Translate', C.cyan, 'Finishing queued translations...');
+            await translator.close({ timeout: SHUTDOWN_GRACE, footer: msgCount > 0 ? footer() : undefined });
+            log('Saved', C.green, `English translation → ${translator.filePath}`);
         }
         process.exit(0);
     };
@@ -421,8 +434,12 @@ async function startMonitoring(streamer, logUid = false) {
                 const t = getUptime(liveInfo.openDate);
                 const uidPart = logUid ? `[${uid}] ` : '';
                 const line = `[${t}] ${uidPart}${nickname}: ${message}`;
-                const consoleUid = logUid ? `${C.dim}(${uid})${C.reset} ` : '';
-                console.log(`  ${C.gray}${t}${C.reset}  ${consoleUid}${C.cyan}${nickname}${C.reset}: ${message}`);
+                if (translator) {
+                    translator.push({ t, uid, nickname, message });
+                } else {
+                    const consoleUid = logUid ? `${C.dim}(${uid})${C.reset} ` : '';
+                    console.log(`  ${C.gray}${t}${C.reset}  ${consoleUid}${C.cyan}${nickname}${C.reset}: ${message}`);
+                }
                 logBuffer?.append(line);
                 msgCount++;
             },
@@ -430,7 +447,11 @@ async function startMonitoring(streamer, logUid = false) {
                 const t = getUptime(liveInfo.openDate);
                 const uidPart = logUid ? `[${uid}] ` : '';
                 const line = `[${t}] [💰Donation ${amount.toLocaleString()} KRW] ${uidPart}${nickname}: ${message}`;
-                console.log(`  ${C.yellow}${C.bold}${t}  [💰Donation ${amount.toLocaleString()} KRW] ${nickname}: ${message}${C.reset}`);
+                if (translator) {
+                    translator.push({ t, uid, nickname, message, amount });
+                } else {
+                    console.log(`  ${C.yellow}${C.bold}${t}  [💰Donation ${amount.toLocaleString()} KRW] ${nickname}: ${message}${C.reset}`);
+                }
                 logBuffer?.append(line);
                 msgCount++;
             },
@@ -476,6 +497,25 @@ async function startMonitoring(streamer, logUid = false) {
         writeFileSync(logFile, header + '\n', 'utf8');
         logBuffer = new LogBuffer(logFile);
 
+        if (translation) {
+            const enFile = logFile.replace(/\.txt$/, '_en.txt');
+            const enHeader = header
+                .replace('Chzzk Chat Log', 'Chzzk Chat Log (English translation)')
+                .replace(/(UID recording: .*\n)/, `$1Translated by: ${translation.model} @ ${translation.endpoint}\n`);
+            translator = new TranslationSession({
+                config: translation,
+                glossary,
+                streamer: channelName,
+                liveInfo,
+                filePath: enFile,
+                header: enHeader,
+                logUid,
+                log,
+            });
+            log('Translate', C.green, `${enFile} (glossary: ${glossary.layerNames.join(', ')})`);
+            console.log('');
+        }
+
         try {
             const token = await getChatToken(liveInfo.chatChannelId);
             if (!token) throw new Error('Failed to obtain chat token');
@@ -496,12 +536,17 @@ async function startMonitoring(streamer, logUid = false) {
         log('⚫ OFFLINE', `${C.red}${C.bold}`, `${channelName}'s broadcast has ended.`);
 
         if (logBuffer) {
-            if (msgCount > 0 && logFile) {
-                logBuffer.append(`\n${'='.repeat(50)}\nCollection ended: ${new Date().toLocaleString('en-US')}\nTotal messages collected: ${msgCount}`);
-            }
+            if (msgCount > 0 && logFile) logBuffer.append(footer());
             logBuffer.close();
             logBuffer = null;
             log('Saved', C.green, `Saved ${C.bold}${msgCount}${C.reset}${C.green} messages total`);
+        }
+        if (translator) {
+            // Let queued translations finish in the background; a new broadcast gets its own session
+            const finishing = translator;
+            translator = null;
+            finishing.close({ footer: msgCount > 0 ? footer() : undefined })
+                .then(() => log('Saved', C.green, `English translation → ${finishing.filePath}`));
         }
         console.log('');
         log('Monitor', C.magenta, 'Switching to waiting-for-broadcast mode...\n');
@@ -515,6 +560,8 @@ async function startMonitoring(streamer, logUid = false) {
             if (live && live.status === 'OPEN' && live.chatChannelId) {
                 // Live + not yet collecting => start
                 if (!collecting && !reconnecting) await beginCollection(live);
+                // Title / category changes mid-stream switch the glossary
+                else translator?.updateLiveInfo(live);
             } else {
                 // Broadcast ended or offline
                 if (collecting) endCollection();
@@ -537,6 +584,8 @@ async function startMonitoring(streamer, logUid = false) {
 // ===== Main =====
 
 async function main() {
+    const args = parseArgs();
+
     console.log(`
 ${C.cyan}${C.bold}╔══════════════════════════════════════════════╗
 ║       Chzzk Live Chat Collector v1.2.3       ║
@@ -595,10 +644,14 @@ ${C.cyan}${C.bold}└───────────────────�
     const logUid = uidAnswer.toLowerCase() === 'y';
     log('Setting', C.cyan, `UID recording: ${logUid ? `${C.green}Enabled` : `${C.dim}Disabled`}${C.reset}`);
 
+    // -- Ask whether to translate chat --
+    const translation = await setupTranslation((q) => ask(rl, q), log, args);
+    log('Setting', C.cyan, `Translation: ${translation ? `${C.green}Enabled (${translation.model})` : `${C.dim}Disabled`}${C.reset}`);
+
     rl.close();
     console.log('');
 
-    await startMonitoring(streamer, logUid);
+    await startMonitoring(streamer, logUid, translation);
 }
 
 main().catch(err => {

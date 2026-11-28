@@ -4,6 +4,9 @@ This document records all significant changes to the **Chzzk Live Chat Collector
 
 ## [Unreleased]
 
+### ✨ Added
+- **Chat translation**: Optionally translates chat into English with a local OpenAI-compatible LLM server (e.g. llama.cpp). Messages are batched with recent chat as context, simple slang (`ㅋㅋ`, `ㅠㅠ`, emoticons) is handled without the LLM, and translations are written to a separate `_en.txt` log. Layered glossaries (base, per-game by stream category, per-streamer) with a starter base and Teamfight Tactics list. New `--translate`, `--no-translate`, `--endpoint`, `--model` and `--api-key` flags.
+
 ### 🛠 Changed & Fixed
 - **English localization**: All console prompts, status messages, and log file contents are now in English. Log timestamps now use the `00h 00m 00s` format, emoticons are recorded as `[Emoticon]`, and donations as `[💰Donation N KRW]`. Documentation, code comments, and the release workflow were translated as well.
 - Note: log files produced by this version are not textually identical to those from earlier versions; update any scripts that parse the old Korean log format.

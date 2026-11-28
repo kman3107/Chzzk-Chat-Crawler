@@ -3,3 +3,5 @@ dist/
 logs/
 .env
 .tools/
+translate-settings.json
+glossary/streamers/
