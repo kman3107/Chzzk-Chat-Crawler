@@ -1,17 +1,16 @@
 import axios from 'axios';
 import { highlightEmotes } from './emotes.js';
+import { GLOSSARY_DIR, SETTINGS_FILE } from './paths.js';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'fs';
 import { join } from 'path';
 
-// Starter glossaries bundled into the build; copied to ./glossary on first use so they can be edited
+// Starter glossaries bundled into the build; copied to the data folder on first use so they can be edited
 import defaultBase from './glossary/base.json' with { type: 'json' };
 import defaultTft from './glossary/games/tft.json' with { type: 'json' };
 
 // ===== Configuration =====
 export const DEFAULT_ENDPOINT = 'http://127.0.0.1:9931/v1';  // llama-server's new default port
 const LEGACY_ENDPOINT = 'http://127.0.0.1:8080/v1';          // llama-server's old default port
-const SETTINGS_FILE = join(process.cwd(), 'translate-settings.json');
-const GLOSSARY_DIR = join(process.cwd(), 'glossary');
 const IDLE_FLUSH = 1_200;        // Send a batch after chat has been quiet this long (1.2s)
 const MAX_WAIT = 3_000;          // ...or once the oldest waiting message is this old (3s)
 const BATCH_SIZE = 8;            // ...or once this many messages are waiting
@@ -184,7 +183,7 @@ function readJson(path) {
     }
 }
 
-/** Create ./glossary with the starter files if it does not exist yet */
+/** Create the glossary folder with the starter files if it does not exist yet */
 function ensureGlossaryFiles() {
     if (existsSync(GLOSSARY_DIR)) return false;
     mkdirSync(join(GLOSSARY_DIR, 'games'), { recursive: true });

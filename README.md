@@ -119,7 +119,7 @@ Command-line shortcuts:
 | `--model <id>` | Use this model instead of picking one |
 | `--api-key <key>` | API key, if the server needs one (or set `TRANSLATE_API_KEY`) |
 
-**Glossaries**: slang, game terms and in-jokes are what small models get wrong most, so a `glossary` folder is created next to the program:
+**Glossaries**: slang, game terms and in-jokes are what small models get wrong most, so a `glossary` folder is created in the [data folder](#7-where-files-are-saved):
 
 - `glossary/base.json`: general Korean internet and Chzzk slang
 - `glossary/games/*.json`: loaded automatically when the stream category matches `categories` (e.g. `Teamfight_Tactics`; a trailing `*` matches a prefix, such as `World_of_Warcraft*`)
@@ -130,9 +130,18 @@ Only the entries whose Korean term appears in the current messages are sent to t
 
 ### 6. Check the logs
 
-A `logs` folder is created automatically in the same location as the executable,
+A `logs` folder is created automatically in the [data folder](#7-where-files-are-saved),
 and the chat history is saved in real time in the format `StreamerName_YYYYMMDD_HHMMSS.txt`.
 To stop collection, press `Ctrl + C` in the terminal.
+
+### 7. Where files are saved
+
+Logs, glossaries and `translate-settings.json` are kept together in one data folder. It does not depend on which folder you start the program from, and its location is shown at startup.
+
+- **Default**: `chzzk-chat-collector` in your home folder (`C:\Users\<you>\chzzk-chat-collector` on Windows, `~/chzzk-chat-collector` elsewhere)
+- **Portable mode**: create an empty file named `portable.txt` next to the executable (or next to `index.js` when running from source), and everything is saved in that folder instead.
+
+Existing files are not moved when you switch. Earlier versions saved to the folder the program was started from; to keep using those files, move `logs`, `glossary` and `translate-settings.json` to the data folder, or use portable mode if they are already next to the executable.
 
 ## 💻 System Requirements
 

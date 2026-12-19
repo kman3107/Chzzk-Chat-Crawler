@@ -4,4 +4,6 @@ logs/
 .env
 .tools/
 translate-settings.json
+portable
+portable.txt
 glossary/streamers/

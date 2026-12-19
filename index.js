@@ -4,10 +4,10 @@ import { createInterface } from 'readline';
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { highlightEmotes, renderEmotes } from './emotes.js';
+import { DATA_DIR, IS_PORTABLE, LOG_DIR, PROGRAM_DIR, hasUnusedProgramData } from './paths.js';
 import { Glossary, SHUTDOWN_GRACE, TranslationSession, parseArgs, setupTranslation } from './translator.js';
 
 // ===== Configuration =====
-const LOG_DIR = join(process.cwd(), 'logs');
 const POLL_INTERVAL = 30_000;   // Broadcast status check interval (30s)
 const PING_INTERVAL = 20_000;   // WebSocket ping interval (20s)
 const RECONNECT_DELAY = 5_000;  // WebSocket reconnect delay (5s)
@@ -596,6 +596,13 @@ ${C.cyan}${C.bold}╔═══════════════════�
 ║       Chzzk Live Chat Collector v1.2.3       ║
 ╚══════════════════════════════════════════════╝${C.reset}
 `);
+
+    mkdirSync(DATA_DIR, { recursive: true });
+    log('Data', C.cyan, `${DATA_DIR}${IS_PORTABLE ? ' (portable)' : ''}`);
+    if (hasUnusedProgramData()) {
+        log('Data', C.yellow, `Data from an older version was found in ${PROGRAM_DIR} and is not being used. To use it, create an empty portable.txt there and restart.`);
+    }
+    console.log('');
 
     const rl = createInterface({ input: process.stdin, output: process.stdout });
     let streamer = null;

@@ -9,6 +9,7 @@ This document records all significant changes to the **Chzzk Live Chat Collector
 - **Readable emotes**: Emotes are no longer all `[Emoticon]`. The 279 built-in Chzzk emotes map to a Unicode emoji or an English label, channel/subscriber emotes show their own name (`:moneeClap:`), and the LCK and MLB packs show team and play names. Unknown emotes still fall back to `[Emoticon]`. This applies to the terminal and both log files; during translation emotes are kept out of the model's hands and put back in place afterwards.
 
 ### 🛠 Changed & Fixed
+- **Fixed data location**: Logs, glossaries and settings are now saved in `~/chzzk-chat-collector` instead of whichever folder the program was started from. Put an empty `portable.txt` next to the executable to keep everything in the executable's folder. Existing files are not moved automatically.
 - **English localization**: All console prompts, status messages, and log file contents are now in English. Log timestamps now use the `00h 00m 00s` format, emoticons are recorded as `[Emoticon]`, and donations as `[💰Donation N KRW]`. Documentation, code comments, and the release workflow were translated as well.
 - Note: log files produced by this version are not textually identical to those from earlier versions; update any scripts that parse the old Korean log format.
 
